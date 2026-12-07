@@ -66,6 +66,10 @@ Stage 2   candidate image + prompt <------------------+
     |-- qc-od-e0.15-shuf.json       Matched shuffled control
     |-- qc-od-e0.25.json            Occluded-Duke, dilation 0.25
     |-- qc-mkt-e0.15.json           Market-1501, dilation 0.15
+    |-- qc-occ-e0.15-k{5,10,50}.json      Ablation: shortlist size k
+    |-- qc-occ-e{0.10,0.20,0.30}.json     Ablation: dilation r
+    |-- qc-occ-e0.15-erase-only.json      Ablation: erasing without prompt gating
+    |-- qc-occ-e0.15-<checkpoint>[-shuf].json  Ablation: other KPR checkpoints, with shuffled controls
     `-- pqer/pilot-192ids.json      Earlier 192-identity pilot, seed 101
 ```
 
@@ -200,7 +204,12 @@ python qcreid/stats.py ci results/qc-od-e0.15.json --min-groups 2
 python qcreid/stats.py ci results/qc-occ-e0.15.json --vs results/qc-occ-e0.15-shuf.json --min-groups 2
 python qcreid/stats.py heldout results/qc-occ-e0.15.json results/qc-occ-e0.25.json --min-groups 2
 python qcreid/stats.py heldout results/qc-od-e0.15.json results/qc-od-e0.25.json --min-groups 2
+python qcreid/stats.py ci results/qc-occ-e0.15-erase-only.json --min-groups 2
+python qcreid/stats.py ci results/qc-occ-e0.15-kpr_occ_reid_IN.json --vs results/qc-occ-e0.15-kpr_occ_reid_IN-shuf.json --min-groups 2
+python qcreid/stats.py ci results/qc-occ-e0.15-kpr_market_SOLIDER.json --vs results/qc-occ-e0.15-kpr_market_SOLIDER-shuf.json --min-groups 2
 ```
+
+The archived ablation files were produced without the fallback (`min_groups` 0); `--min-groups 2` applies it from `per_query`, which is how the paper's ablation tables are computed.
 
 `ci` reports paired percentage-point changes using 1,000 query bootstrap draws, seed 0. With `--vs`, it compares QC scores across aligned runs. Each run uses its own gate count for fallback. `heldout` draws 200 half splits with seed 0, selects the radius and score maximizing Rank-1 + mAP on one half, and reports the mean gain and sample standard deviation on the other. Supply runs with identical query ordering.
 
@@ -217,6 +226,28 @@ Rank-1 / mAP (%), re-encoded score, r=0.15 and two-group fallback. The shortlist
 | Market-1501 | 96.9 / 93.2 | 96.9 / 93.2 | — |
 
 On Occluded-REID the main setting gains 1.60 Rank-1 points (95% CI [+0.50, +2.80]) and loses 0.30 mAP points. Fusing at r=0.25 gives 86.10 / 82.81. Held-out selection gives **+1.18 Rank-1** (SD 0.51) and **+0.06 mAP** (SD 0.34). Occluded-Duke has 208 queries without detected target keypoints. Without fallback, erasing around unsupported groups lowers Rank-1 / mAP to **83.53 / 74.55**. The gallery composition differs across benchmarks: KPR predicts all parts visible in 98.4% of the Occluded-REID gallery and 21.5% of the Occluded-Duke gallery.
+
+### Ablations
+
+Occluded-REID, Rank-1 / mAP (%), re-encoded score, two-group fallback applied with `stats.py`. Default k=20, r=0.15.
+
+| Setting | Rank-1 / mAP |
+|---|---:|
+| KPR | 84.8 / 82.56 |
+| Prompt gating only (no fallback) | 85.0 / 82.56 |
+| Erasing only | 86.4 / 82.22 |
+| Both (QC) | 86.4 / 82.26 |
+| k = 5 / 10 / 50 | 86.0 / 82.68, 86.5 / 82.33, 86.5 / 82.19 |
+| r = 0.10 / 0.20 / 0.25 / 0.30 | 86.5 / 82.41, 86.2 / 82.21, 85.7 / 81.97, 85.5 / 82.01 |
+
+Erasing carries the whole gain; prompt gating adds nothing once the regions are erased.
+
+| Other checkpoint | KPR | QC | Shuffled |
+|---|---:|---:|---:|
+| `kpr_market_SOLIDER` | 84.8 / 80.13 | 84.4 / 79.40 | 83.8 / 78.25 |
+| `kpr_occ_reid_IN` | 81.7 / 74.68 | 82.3 / 74.52 | 80.3 / 72.96 |
+
+The gain over the baseline does not transfer: it is not significant on the ImageNet model (+0.6 Rank-1, 95% CI [-0.6, +1.8]) and negative in mAP on the second SOLIDER model (-0.73, CI [-1.19, -0.25]). QC still beats the shuffled control on both (+2.0 Rank-1 / +1.56 mAP and +0.6 / +1.14).
 
 ### PQER prompt corruption
 
@@ -243,7 +274,7 @@ On the archived pilot, jittered landmarks had mean normalized error 0.061282 bef
 
 ## Limitations
 
-The Rank-1 gain is small and concentrated on Occluded-REID. Occluded-Duke shows no gain, and the main setting trades some mAP for Rank-1. Gallery occlusion and training domain both differ between the two benchmarks. QC depends on the pose estimator for query visibility and candidate erasure locations. The two-group fallback was chosen post hoc after observing the Duke failure. Experiments cover KPR and require extra inference for each shortlisted candidate.
+The Rank-1 gain is small and concentrated on Occluded-REID. Occluded-Duke shows no gain, and the main setting trades some mAP for Rank-1. Gallery occlusion and training domain both differ between the two benchmarks. QC depends on the pose estimator for query visibility and candidate erasure locations. The two-group fallback was chosen post hoc after observing the Duke failure. The gain is model-dependent: two other released KPR checkpoints show no significant improvement over their baselines. Experiments cover KPR and require extra inference for each shortlisted candidate.
 
 ## Citation
 
