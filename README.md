@@ -53,6 +53,7 @@ Stage 2   candidate image + prompt <------------------+
 |   |-- qc_rerank.py                Two-stage ranking, controls and ablations
 |   |-- stats.py                    Paired intervals and held-out setting selection
 |   `-- visibility_stats.py         Query/gallery embedding visibility
+|-- demo/                        CPU browser demo (Gradio) and qualitative figure
 |-- scripts/
 |   |-- run_paper.sh                QC experiments, including ablations
 |   `-- run_pqer.sh                 Stage A followed by corruption evaluation
@@ -144,6 +145,29 @@ mkdir -p "$OUT_DIR"
 python qcreid/qc_rerank.py "$KPR_REPO" "$DATA_ROOT" "$CKPT_DIR/kpr_occ_reid_SOLIDER.pth.tar" \
   "$OUT_DIR/qc-occ-e0.15.json" --dataset occluded_reid --topk 20 --erase --dilate 0.15 --min-groups 2
 ```
+
+## Live demo (CPU)
+
+`demo/` contains a browser demo that runs the released KPR model and QC for one Occluded-REID query at a time,
+without a GPU. It shows the KPR top-5, the candidates as the query sees them (the actual erased inputs), and the
+top-5 after QC, with timings.
+
+```bash
+pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
+pip install gradio numpy==1.26.4 opencv-python-headless pillow scipy h5py yacs albumentations==1.3.1 \
+    pandas tabulate deepdiff monai==1.4.0 torchmetrics==1.3.0 timm scikit-image tqdm omegaconf \
+    scikit-learn matplotlib wandb tensorboard
+export QC_KPR_REPO=/path/to/keypoint_promptable_reidentification
+export QC_DATA=/path/to/datasets          # contains Occluded_REID/
+export QC_CKPT=/path/to/kpr_occ_reid_SOLIDER.pth.tar
+python demo/check_stage1.py               # computes and caches stage-1 features once, prints Rank-1 / mAP
+python demo/app.py                        # open http://127.0.0.1:7860
+```
+
+On a 16-core CPU, the one-time feature extraction takes about 25 minutes (2,000 images) and reproduces the
+stage-1 result (84.80 Rank-1, 82.55 mAP). Each QC query then takes 10-20 s (20 candidates re-encoded).
+`demo/qual_figure.py` produces the qualitative figure of the paper, and `demo/record.py` records the demo video
+with headless Chrome.
 
 ## Reproducing the paper
 
