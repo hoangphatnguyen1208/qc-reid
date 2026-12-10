@@ -135,6 +135,20 @@ The scripts use the following local filenames. Match the release by backbone and
 | `pqer-reference.pth.tar` | ImageNet Swin-B | Market-1501 | Frozen reference for Stage A and PQER evaluation |
 | `pqer-latest.pt` | PromptRefiner | Market-1501 Stage A | Learned refiner written by training |
 
+### Download links
+
+Released KPR weights come from the [official KPR release](https://github.com/VlSomers/keypoint_promptable_reidentification#download-the-pre-trained-models). The table below mirrors the files used for this project on Google Drive, together with the two Occluded-Duke models we fine-tuned ourselves (one seed each; see Limitations of the paper). The mirrored KPR weights remain under the [KPR license](https://github.com/VlSomers/keypoint_promptable_reidentification#license).
+
+| File | Size | MD5 | Source | Link |
+|---|---|---|---|---|
+| `kpr_occ_duke_SOLIDER.pth.tar` | 392 MB | `42ce863b583c955952c6ae1ff3567519` | KPR release (mirror) | [Google Drive](https://drive.google.com/file/d/1CbFCEZKDdR3lgPX3p6YciQDe0gllNSE4/view?usp=sharing) |
+| `od-base-s1.pth.tar` | 392 MB | `cf5defd053acf3d80ace3b29006caa62` | Ours: Occluded-Duke fine-tune, baseline | [Google Drive](https://drive.google.com/file/d/17AYfqViD91YKI_cWCsGZ6EVJs7YI2_XZ/view?usp=sharing) |
+| `od-vt-s1.pth.tar` | 392 MB | `0da53a54dfbe0b8b828e2a441c8c0088` | Ours: Occluded-Duke fine-tune with visibility transfer | [Google Drive](https://drive.google.com/file/d/14bolwhQZf72HCD38_y0sjCINJX7Pot3V/view?usp=sharing) |
+
+`kpr_occ_reid_SOLIDER.pth.tar` (MD5 `23e9d2373d2bd7daf4c693052e29aca4`), the model behind the main Occluded-REID results and the demo, is taken directly from the official KPR release.
+
+On Occluded-Duke (Rank-1 / mAP, %), the fine-tuned models reach 83.62 / 74.52 (`od-base-s1`) and 83.85 / 75.03 (`od-vt-s1`), below the released model (84.25 / 75.12). QC without fallback gives 83.26 / 74.06 and 83.53 / 74.76 on them.
+
 ## Quick start
 
 Run one full Occluded-REID experiment with the main checkpoint. The output contains all three rankings' metrics.
@@ -150,7 +164,8 @@ python qcreid/qc_rerank.py "$KPR_REPO" "$DATA_ROOT" "$CKPT_DIR/kpr_occ_reid_SOLI
 
 `demo/` contains a browser demo that runs the released KPR model and QC for one Occluded-REID query at a time,
 without a GPU. It shows the KPR top-5, the candidates as the query sees them (the actual erased inputs), and the
-top-5 after QC, with timings.
+top-5 after QC, with timings. A recording of the demo (about 2 minutes, 4 queries) is available on
+[Google Drive](https://drive.google.com/file/d/1XtGzSS-gXoS7Jwg1HVERxokMf_WsD7rn/view?usp=sharing).
 
 ```bash
 pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
