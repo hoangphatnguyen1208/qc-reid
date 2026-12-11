@@ -1,13 +1,10 @@
-"""Query-conditioned gallery re-encoding with KPR (inference-only prototype).
+"""Query-conditioned gallery re-encoding (QC) on a frozen KPR model.
 
-Stage 1: encode query and gallery as usual (KPR), rank the gallery.
-Stage 2: for each query, re-encode its top-k gallery images with the gallery's own keypoint prompt
-         restricted to the body-part groups that are visible in the query (prompt channels whose
-         query heatmap is empty are zeroed), then re-score and re-rank the top-k.
-Reported: closed-set Rank-1 / mAP for the base ranking, the re-encoded ranking (qc) and their mean
-(fuse), overall and per number of visible query parts.
+Stage 1 ranks the gallery as usual. Stage 2 re-encodes each query's top-k candidates with the body-part
+groups the query does not show removed (prompt channels zeroed and, with --erase, image regions blanked),
+then re-ranks them. Writes Rank-1/mAP for base, qc and their mean (fuse), plus per-query records.
 
-Usage: python qc_rerank.py KPR_REPO DATA_ROOT CKPT OUT.json --dataset occluded_reid [--topk 20]
+Usage: python qc_rerank.py KPR_REPO DATA_ROOT CKPT OUT.json --dataset occluded_reid --erase --dilate 0.15 --min-groups 2
 """
 import argparse
 import json
@@ -27,19 +24,14 @@ ap.add_argument("checkpoint")
 ap.add_argument("out")
 ap.add_argument("--dataset", default="occluded_reid")
 ap.add_argument("--topk", type=int, default=20)
-ap.add_argument("--max-queries", type=int, default=0)
 ap.add_argument("--workers", type=int, default=8)
 ap.add_argument("--batch-size", type=int, default=64)
 ap.add_argument("--gate-thr", type=float, default=0.1)
-ap.add_argument("--erase", action="store_true",
-                help="also blank the gallery image around keypoints of part groups invisible in the query")
-ap.add_argument("--dilate", type=float, default=0.25, help="erase dilation, fraction of image width")
-ap.add_argument("--shuffle-gate", action="store_true",
-                help="control: condition each query's candidates on the visibility of another, random query")
-ap.add_argument("--no-prompt-gate", action="store_true",
-                help="ablation: keep the candidate's full prompt (erase only)")
-ap.add_argument("--min-groups", type=int, default=0,
-                help="fallback: keep the base ranking for queries with fewer visible part groups (paper: 2)")
+ap.add_argument("--erase", action="store_true", help="blank the regions of groups the query does not show")
+ap.add_argument("--dilate", type=float, default=0.25, help="erase dilation r, fraction of the image width")
+ap.add_argument("--shuffle-gate", action="store_true", help="control: use a random other query's visibility")
+ap.add_argument("--no-prompt-gate", action="store_true", help="ablation: erase only, keep the full prompt")
+ap.add_argument("--min-groups", type=int, default=0, help="fallback below this many visible groups (paper: 2)")
 args = ap.parse_args()
 
 here = Path(__file__).resolve().parent
@@ -107,19 +99,16 @@ def ap_r1(order, same):
 qE, qV, qP, qC, qPM = encode(loaders["query"])
 gE, gV, gP, gC, _ = encode(loaders["gallery"])
 nch = qPM.shape[1]
-print("prompt channels", nch, "query channel presence rate", (qPM > args.gate_thr).float().mean(0).tolist(), flush=True)
-# prompt layout (dataset.py + AddBackgroundMask): [background, negative, head, l_arm, r_arm, l_leg, r_leg, torso]
-# the 6 part groups are the last 6 channels in every layout
+# the 6 part groups (head, l_arm, r_arm, l_leg, r_leg, torso) are the last 6 prompt channels
 PART_CH = list(range(nch - 6, nch))
 assert nch >= 7, nch
 gate_all = (qPM[:, PART_CH] > args.gate_thr).float()                     # (Q,6)
 print("mean visible groups per query", float(gate_all.sum(1).mean()), flush=True)
 if args.shuffle_gate:
     gate_all = gate_all[torch.randperm(len(gate_all), generator=torch.Generator().manual_seed(0))]
-    print("gates shuffled across queries (control)", flush=True)
 
 gal_ds = loaders["gallery"].dataset
-nq = len(qP) if not args.max_queries else min(args.max_queries, len(qP))
+nq = len(qP)
 base_scores, cand = [], []
 for i in range(nq):
     s = score(qE[i], qV[i], gE, gV).numpy()
@@ -168,7 +157,7 @@ for i in range(nq):
     vg = torch.stack([new_vis[(i, int(j))] for j in c])
     s_new = score(qE[i], qV[i], fg, vg).numpy()
     if gate_all[i].sum() < args.min_groups:
-        s_new = s[c]  # no visibility information to condition on: keep the base scores
+        s_new = s[c]  # fallback: keep the base scores
     res = {"qvis": int(qV[i, 1:].sum()), "ngroups": int(gate_all[i].sum())}
     for name, sc in (("base", s[c]), ("qc", s_new), ("fuse", 0.5 * (s[c] + s_new))):
         top = c[np.argsort(-sc)]
@@ -194,4 +183,4 @@ summary["by_qvis"] = by
 summary["per_query"] = {k: [r[k] for r in rows] for k in rows[0]}
 summary["shuffle_gate"] = args.shuffle_gate
 out_path.write_text(json.dumps(summary, indent=1))
-print(json.dumps(summary, indent=1), flush=True)
+print(json.dumps({k: summary[k] for k in ("n", "base", "qc", "fuse")}), flush=True)
